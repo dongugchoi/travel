@@ -45,6 +45,8 @@ export const state = () => ({
   trips: [],
   // 화면 아래 잠깐 뜨는 알림 { text, id }
   toast: null,
+  // 첫 화면 제목 (두 분이 같이 바꿀 수 있음)
+  appTitle: '',
   // 저장 상태: disabled(DB 미설정) | loading | saving | saved | error
   sync: 'loading',
   // 로그인한 사용자 { email, name, photo } 또는 null
@@ -90,6 +92,9 @@ function normalizeDays (trip) {
 export const mutations = {
   SET_TRIP (state, trip) {
     state.trip = trip
+  },
+  SET_APP_TITLE (state, title) {
+    state.appTitle = title || ''
   },
   SHOW_TOAST (state, text) {
     state.toast = { text, id: Date.now() }
@@ -259,8 +264,9 @@ export const actions = {
     if (!this.$tripDb) return
     commit('SET_SYNC', 'loading')
     try {
-      const list = await this.$tripDb.loadAll()
+      const [list, settings] = await Promise.all([this.$tripDb.loadAll(), this.$tripDb.loadSettings()])
       commit('SET_TRIPS', list)
+      if (settings && settings.title) commit('SET_APP_TITLE', settings.title)
       commit('SET_SYNC', 'saved')
       commit('SET_TRIP_LOADED', true)
     } catch (e) {
@@ -300,6 +306,22 @@ export const actions = {
     commit('OPEN_TRIP', id)
     dispatch('ensureTranslations')
     return id
+  },
+
+  // 첫 화면 제목 바꾸기
+  async saveAppTitle ({ state, commit }, title) {
+    if (!state.canEdit || !this.$tripDb) return
+    const clean = (title || '').trim().slice(0, 30)
+    const before = state.appTitle
+    commit('SET_APP_TITLE', clean)
+    try {
+      await this.$tripDb.saveSettings({ title: clean })
+      commit('SHOW_TOAST', '저장했어요')
+    } catch (e) {
+      console.error('[firestore] 제목 저장 실패', e)
+      commit('SET_APP_TITLE', before)
+      commit('SHOW_TOAST', '저장하지 못했어요')
+    }
   },
 
   async updateTripInfo ({ state, commit, dispatch }, payload) {

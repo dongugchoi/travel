@@ -16,6 +16,20 @@
     </ul>
     <p v-else class="empty rise">{{ $t('오른쪽 위 + 새 여행으로 첫 여행을 만들어 보세요.') }}</p>
 
+    <!-- 헤더의 제목을 누르면 → ?dialog=apptitle : 첫 화면 이름 바꾸기 -->
+    <transition name="fade">
+      <div v-if="routeDialog === 'apptitle'" class="backdrop">
+        <form class="dialog title-dialog" role="dialog" aria-modal="true" @submit.prevent="saveTitle">
+          <h2>{{ $t('첫 화면 이름') }}</h2>
+          <input ref="titleInput" v-model="titleDraft" maxlength="30" :aria-label="$t('첫 화면 이름')">
+          <div class="actions">
+            <button type="button" class="btn btn-glass" @click="closeRouteDialog">{{ $t('취소') }}</button>
+            <button type="submit" class="btn btn-primary">{{ $t('저장') }}</button>
+          </div>
+        </form>
+      </div>
+    </transition>
+
     <!-- 헤더의 "+ 새 여행" → ?dialog=trip -->
     <TripDialog
       :open="routeDialog === 'trip'"
@@ -50,10 +64,10 @@ export default {
   mixins: [routeDialog],
   data () {
     // count: D-day 숫자가 0 에서 올라가는 정도 (0 → 1)
-    return { creating: false, createError: '', count: 0 }
+    return { creating: false, createError: '', count: 0, titleDraft: '' }
   },
   computed: {
-    ...mapState(['trips']),
+    ...mapState(['trips', 'appTitle']),
     // 다가오는 여행 먼저(가까운 순), 다녀온 여행은 아래(최근 순)
     sorted () {
       const now = today()
@@ -85,7 +99,19 @@ export default {
   beforeDestroy () {
     cancelAnimationFrame(this.raf)
   },
+  watch: {
+    // 이름 바꾸기 창이 열리면 지금 이름을 채워 둠
+    routeDialog (v) {
+      if (v !== 'apptitle') return
+      this.titleDraft = this.appTitle || this.$t('우리 여행')
+      this.$nextTick(() => this.$refs.titleInput && this.$refs.titleInput.select())
+    }
+  },
   methods: {
+    async saveTitle () {
+      await this.$store.dispatch('saveAppTitle', this.titleDraft)
+      this.closeRouteDialog()
+    },
     async create (form) {
       this.creating = true
       this.createError = ''
@@ -148,4 +174,14 @@ export default {
   color: var(--muted);
   font-size: 15px;
 }
+/* 첫 화면 이름 바꾸기 창 */
+.backdrop { position: fixed; inset: 0; z-index: 100; background: rgba(90, 55, 50, 0.35); display: flex; align-items: center; justify-content: center; padding: 16px; }
+.title-dialog { width: 100%; max-width: 360px; background: var(--bg); padding: 22px 22px 18px; display: flex; flex-direction: column; gap: 14px; }
+.title-dialog h2 { margin: 0; font-size: 18px; font-weight: 800; }
+.title-dialog input { padding: 12px 14px; border: 1px solid transparent; border-radius: 14px; background: #fff6f3; font: inherit; font-size: 16px; color: var(--ink); }
+.title-dialog input:focus { outline: none; background: #fff; border-color: rgba(217, 151, 138, 0.7); box-shadow: 0 0 0 4px rgba(217, 151, 138, 0.16); }
+.title-dialog .actions { display: flex; justify-content: flex-end; gap: 8px; }
+.fade-enter-active { transition: opacity 0.28s; }
+.fade-leave-active { transition: opacity 0.15s; }
+.fade-enter, .fade-leave-to { opacity: 0; }
 </style>

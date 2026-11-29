@@ -23,6 +23,16 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // 두 분이 같이 쓰는 설정 (첫 화면 제목). 편집자만 읽고 쓰기
+    match /settings/{id} {
+      allow read: if isEditor();
+      allow write: if isEditor()
+        && id == 'app'
+        && request.resource.data.keys().hasOnly(['title'])
+        && request.resource.data.title is string
+        && request.resource.data.title.size() <= 30;
+    }
+
     match /trips/{tripId} {
       allow read: if isEditor();
 

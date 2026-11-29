@@ -46,6 +46,18 @@ export default ({ $config, store }, inject) => {
     },
     async remove (id) {
       await deleteDoc(tripRef(id))
+    },
+    // 두 분이 같이 보는 설정 (첫 화면 제목 등). 규칙이 아직 없으면 null
+    async loadSettings () {
+      try {
+        const snap = await getDoc(doc(db, 'settings', 'app'))
+        return snap.exists() ? snap.data() : null
+      } catch (e) {
+        return null
+      }
+    },
+    async saveSettings (data) {
+      await setDoc(doc(db, 'settings', 'app'), data)
     }
   })
 

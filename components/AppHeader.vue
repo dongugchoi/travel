@@ -3,7 +3,9 @@
     <div class="inner" :class="{ sub: !isHome }">
       <!-- 처음 화면: "우리 여행" / 여행 안: ← · 여행 이름(가운데) · ⋯ -->
       <!-- 저장 상태는 제목 색으로: 저장 중 회색 → 저장됨 초록 / 실패 빨강 -->
-      <NuxtLink v-if="isHome" to="/" class="logo" :class="logoState" :title="label ? $t(label) : null">{{ $t('우리 여행') }}</NuxtLink>
+      <!-- 첫 화면 제목: 편집자는 눌러서 이름을 바꿀 수 있음 -->
+      <button v-if="isHome && canEdit && !locked" type="button" class="logo logo-btn" :class="logoState" :title="$t('눌러서 이름 바꾸기')" @click="openRouteDialog('apptitle')">{{ appTitle || $t('우리 여행') }}</button>
+      <NuxtLink v-else-if="isHome" to="/" class="logo" :class="logoState" :title="label ? $t(label) : null">{{ appTitle || $t('우리 여행') }}</NuxtLink>
       <template v-else>
         <button type="button" class="back" :aria-label="$t('여행 목록')" @click="goBack">
           <span class="back-arrow" aria-hidden="true">←</span>
@@ -70,7 +72,7 @@ export default {
     this.authReady = !!this.$tripAuth
   },
   computed: {
-    ...mapState(['sync', 'user', 'canEdit', 'authChecked', 'tripLoaded', 'trip', 'tripId']),
+    ...mapState(['sync', 'user', 'canEdit', 'authChecked', 'tripLoaded', 'trip', 'tripId', 'appTitle']),
     // 로그인 안내 화면일 때 (레이아웃과 같은 조건)
     locked () {
       if (this.sync === 'disabled') return false
@@ -147,6 +149,8 @@ export default {
   gap: 10px;
 }
 .logo { font-size: 18px; font-weight: 800; letter-spacing: 1px; color: var(--ink); transition: color 0.4s; }
+.logo-btn { border: none; background: none; padding: 4px 0; font-family: inherit; cursor: pointer; text-align: left; max-width: 52vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.logo-btn:hover { opacity: 0.75; }
 /* 여행 안: [←] [여행 이름(가운데)] [⋯] */
 .inner.sub { display: grid; grid-template-columns: 44px 1fr 44px; }
 .inner.sub .right { justify-self: end; }
