@@ -3,6 +3,8 @@
 const base = process.env.DEPLOY_BASE || '/'
 
 export default {
+  // 페이지가 바뀔 때 살짝 흐려졌다 나타남 (main.css 의 .fadepage-*)
+  pageTransition: { name: 'fadepage', mode: 'out-in' },
   // 정적 사이트 + 브라우저에서만 그리기(SPA)
   // → 미리 그려진 HTML 에 일정 내용이 들어가지 않음 (일정은 로그인 후 DB 에서만 불러옴)
   target: 'static',

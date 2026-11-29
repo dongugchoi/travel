@@ -99,13 +99,14 @@ export function formatDuration (sec) {
 
 export function formatDistance (m) {
   if (m < 1000) return `${Math.round(m / 10) * 10}m`
+  if (m >= 100000) return `${Math.round(m / 1000).toLocaleString()}km` // 1,198km
   return `${(m / 1000).toFixed(m < 10000 ? 1 : 0)}km`
 }
 
 export function formatRoute (info, mode) {
   if (!info) return ''
   if (info.none) return t('경로 없음')
-  return `${t(modeInfo(mode).label)} ${formatDuration(info.duration)} · ${formatDistance(info.distance)}`
+  return `${t(modeInfo(mode).label)} ${formatDuration(info.duration)} (${formatDistance(info.distance)})`
 }
 
 // 키 없이 열리는 구글 지도 길찾기 링크 (앱/웹)
@@ -121,4 +122,76 @@ export function googleMapsDirLink (points, mode, region) {
     `&destination=${q(dest)}` +
     (waypoints ? `&waypoints=${waypoints}` : '') +
     `&travelmode=${mode}`
+}
+
+// ───────── 장소 사이 이동 방법 ─────────
+// 일정마다 "이 장소까지 어떻게 가는지" (schedule.move = { type, line, minutes })
+// 도보는 구글 경로로 정확히 계산, 지하철·버스·택시는 거리로 대략 추정 (API 안 씀 → 무료)
+export const MOVES = [
+  { value: 'walk', label: '도보' },
+  { value: 'subway', label: '지하철' },
+  { value: 'bus', label: '버스' },
+  { value: 'taxi', label: '택시' },
+  { value: 'train', label: '기차' },
+  { value: 'plane', label: '비행기' }
+]
+export const moveLabel = type => (MOVES.find(m => m.value === type) || MOVES[0]).label
+
+// 두 좌표 사이 직선거리 (km)
+export function distanceKm (a, b) {
+  if (!a || !b || a.lat == null || b.lat == null) return null
+  const R = 6371
+  const rad = x => x * Math.PI / 180
+  const dLat = rad(b.lat - a.lat)
+  const dLng = rad(b.lng - a.lng)
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(dLng / 2) ** 2
+  return 2 * R * Math.asin(Math.sqrt(h))
+}
+
+// 거리로 대략 걸리는 시간 (분). 역까지 걷고 기다리는 시간 포함
+//  지하철: 10km 까지 시속 30km, 그 뒤 시속 50km(급행·JR) + 8분
+//  버스: 시속 20km + 6분 / 택시: 시속 25km + 3분 / 기차·비행기는 아래
+export function estimateMinutes (type, km) {
+  if (km == null) return null
+  // 지하철·버스·택시로 80km 넘게는 말이 안 되므로 시간을 짐작하지 않음 (바다 건너 등)
+  if (['subway', 'bus', 'taxi'].includes(type) && km > 80) return null
+  let min
+  if (type === 'subway') min = 8 + Math.min(km, 10) * 2 + Math.max(km - 10, 0) * 1.2
+  else if (type === 'bus') min = 6 + km * 3
+  else if (type === 'taxi') min = 3 + km * 2.4
+  // 기차(신칸센·특급): 평균 시속 150km + 역에서 15분
+  else if (type === 'train') min = 15 + km * 0.4
+  // 비행기: 시속 750km + 이착륙 30분 (공항 수속 시간은 빼고)
+  else if (type === 'plane') min = 30 + km * 0.08
+  else return null
+  return Math.max(5, Math.round(min / 5) * 5)
+}
+
+// 두 일정 사이 이동 표시. 이동 방법은 "이 장소(b)까지 어떻게 가는지" → b.move
+//  도보: 구글 계산 값 / 5km 넘게 떨어졌는데 도보면 "약 ○km 떨어져 있어요"
+//  지하철·버스·택시·기차·비행기: 직접 적은 시간 → 없으면 거리로 대략
+export function legLabel (a, b, routes, region, tx = v => v) {
+  if (!placeQuery(a) || !placeQuery(b)) return null
+  const move = b.move || {}
+  const type = move.type || 'walk'
+  const km = distanceKm(a, b)
+  if (type === 'walk') {
+    const info = (routes || {})[routeKey('walking', a, b, region)]
+    if (info && !info.none && info.duration) return { type, text: `${t('도보')} ${formatDuration(info.duration)}` }
+    if (km != null && km > 5) return { type: 'far', text: t('{d} 떨어져 있어요', { d: formatDistance(km * 1000) }) }
+    return { type, text: t('도보') }
+  }
+  const name = t(moveLabel(type))
+  const line = move.line ? `(${tx(move.line)})` : ''
+  if (move.minutes) return { type, text: `${name}${line} ${formatDuration(move.minutes * 60)}` }
+  const est = estimateMinutes(type, km)
+  return { type, text: est ? `${name}${line} ${t('약 {x}', { x: formatDuration(est * 60) })}` : `${name}${line}` }
+}
+
+// 도보 경로를 구글에 물어볼 구간인지 (도보로 고른 구간 + 5km 이내만 → 쓸데없는 호출 안 함)
+export function isWalkLeg (leg) {
+  const type = (leg.to.move && leg.to.move.type) || 'walk'
+  if (type !== 'walk') return false
+  const km = distanceKm(leg.from, leg.to)
+  return km == null || km <= 5
 }

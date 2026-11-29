@@ -1,12 +1,14 @@
 <template>
   <div class="page">
     <TowerBackdrop />
-    <AppHeader />
+    <!-- 수정 페이지는 자기 위쪽 바(취소 · 저장)를 씀 -->
+    <AppHeader v-if="!isEditPage || locked" />
     <main class="container">
       <!-- 두 분(편집자)만 일정을 볼 수 있음. 아니면 로그인 안내 -->
       <LoginGate v-if="locked" />
       <Nuxt v-else />
     </main>
+    <Toast />
   </div>
 </template>
 
@@ -16,6 +18,9 @@ import { mapState } from 'vuex'
 export default {
   computed: {
     ...mapState(['sync', 'canEdit', 'authChecked', 'tripLoaded']),
+    isEditPage () {
+      return this.$route.name === 'trips-id-edit'
+    },
     // Firebase 설정이 없으면(sync=disabled) 잠그지 않음 (로컬 미리보기용)
     locked () {
       if (this.sync === 'disabled') return false

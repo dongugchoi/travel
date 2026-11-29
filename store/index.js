@@ -1,6 +1,6 @@
 import Vue from 'vue'
 import trip from '~/data/trip'
-import { buildLegs, routeKey, toWaypoint, computeRoute, MODES } from '~/utils/route'
+import { buildLegs, routeKey, toWaypoint, computeRoute, MODES, isWalkLeg } from '~/utils/route'
 import { collectTexts, translateToJa } from '~/utils/translate'
 
 // 원본 데이터가 변경되지 않도록 복사해서 사용
@@ -38,7 +38,13 @@ export function commentsOf (s) {
 const authorName = state => (state.user && (state.user.member || state.user.name)) || null
 
 export const state = () => ({
+  // 지금 열어 둔 여행 (trips 안의 한 개와 같은 객체)
   trip: defaultTrip(),
+  tripId: null,
+  // 모든 여행 [{ id, data }]
+  trips: [],
+  // 화면 아래 잠깐 뜨는 알림 { text, id }
+  toast: null,
   // 저장 상태: disabled(DB 미설정) | loading | saving | saved | error
   sync: 'loading',
   // 로그인한 사용자 { email, name, photo } 또는 null
@@ -84,6 +90,45 @@ function normalizeDays (trip) {
 export const mutations = {
   SET_TRIP (state, trip) {
     state.trip = trip
+  },
+  SHOW_TOAST (state, text) {
+    state.toast = { text, id: Date.now() }
+  },
+  SET_TRIPS (state, list) {
+    list.forEach(t => normalizeDays(t.data))
+    state.trips = list
+  },
+  // 여행 하나를 열기 (목록 안의 같은 객체를 쓰므로 고치면 목록에도 반영)
+  OPEN_TRIP (state, id) {
+    const found = state.trips.find(t => t.id === id)
+    state.tripId = found ? id : null
+    state.trip = found ? found.data : defaultTrip()
+  },
+  ADD_TRIP (state, { id, data }) {
+    state.trips.push({ id, data })
+  },
+  REMOVE_TRIP (state, id) {
+    state.trips = state.trips.filter(t => t.id !== id)
+    if (state.tripId === id) {
+      state.tripId = null
+      state.trip = defaultTrip()
+    }
+  },
+  // 여행 이름·도시 고치기
+  UPDATE_TRIP_INFO (state, { title, destination }) {
+    state.trip.title = (title || '').trim()
+    state.trip.destination = (destination || '').trim()
+  },
+  // 일정을 다른 날로 옮기기 (메모·쓴 사람은 그대로)
+  MOVE_SCHEDULE (state, { fromDay, index, toDay, schedule }) {
+    const from = state.trip.days.find(d => d.day === fromDay)
+    const to = state.trip.days.find(d => d.day === toDay)
+    if (!from || !to || !from.schedules[index]) return
+    const [old] = from.schedules.splice(index, 1)
+    const moved = { ...old, ...schedule }
+    if (!schedule.placeId) { delete moved.placeId; delete moved.lat; delete moved.lng }
+    to.schedules.push(moved)
+    to.schedules.sort((a, b) => a.time.localeCompare(b.time))
   },
   // 마지막 날 다음 날짜로 하루 추가 + 여행 마지막 날짜도 같이 바꿈
   ADD_DAY (state) {
@@ -204,31 +249,88 @@ export const mutations = {
 }
 
 export const actions = {
-  // Firestore 에서 일정 불러오기. 처음이면 data/trip.js 내용으로 문서를 만든다(편집 권한이 있을 때).
-  async loadTrip ({ commit, state, dispatch }) {
+  // 저장이 끝난 뒤 알림: 실패했으면 실패 알림
+  notify ({ state, commit }, text) {
+    commit('SHOW_TOAST', state.sync === 'error' ? '저장하지 못했어요' : text)
+  },
+
+  // Firestore 에서 모든 여행 불러오기
+  async loadTrips ({ commit }) {
     if (!this.$tripDb) return
     commit('SET_SYNC', 'loading')
     try {
-      const saved = await this.$tripDb.load()
-      if (saved) {
-        commit('SET_TRIP', saved)
-      } else if (state.canEdit) {
-        await this.$tripDb.save(state.trip)
-      }
+      const list = await this.$tripDb.loadAll()
+      commit('SET_TRIPS', list)
       commit('SET_SYNC', 'saved')
       commit('SET_TRIP_LOADED', true)
-      dispatch('ensureTranslations')
     } catch (e) {
       console.error('[firestore] 불러오기 실패', e)
       commit('SET_SYNC', 'error')
     }
   },
 
-  async saveTrip ({ commit, state }) {
-    if (!this.$tripDb || !state.canEdit) return
+  // 여행 하나 열기 (여행 페이지에 들어갈 때)
+  openTrip ({ state, commit, dispatch }, id) {
+    if (state.tripId === id) return
+    commit('OPEN_TRIP', id)
+    if (state.tripId) dispatch('ensureTranslations')
+  },
+
+  // 새 여행: 시작~끝 날짜만큼 날짜를 만들어 둠 (최대 31일)
+  async createTrip ({ state, commit, dispatch }, { title, destination, startDate, endDate }) {
+    if (!state.canEdit || !this.$tripDb) return null
+    const id = 'trip-' + Date.now().toString(36)
+    const days = []
+    let d = startDate
+    while (d && d <= (endDate || startDate) && days.length < 31) {
+      days.push({ day: days.length + 1, date: d, region: (destination || '').trim(), title: '자유 일정', schedules: [] })
+      d = nextDate(d)
+    }
+    const data = { title: (title || '').trim(), destination: (destination || '').trim(), startDate, endDate: endDate || startDate, days, tr: {} }
     commit('SET_SYNC', 'saving')
     try {
-      await this.$tripDb.save(state.trip)
+      await this.$tripDb.save(id, data)
+    } catch (e) {
+      console.error('[firestore] 새 여행 저장 실패', e)
+      commit('SET_SYNC', 'error')
+      throw e
+    }
+    commit('ADD_TRIP', { id, data })
+    commit('SET_SYNC', 'saved')
+    commit('OPEN_TRIP', id)
+    dispatch('ensureTranslations')
+    return id
+  },
+
+  async updateTripInfo ({ state, commit, dispatch }, payload) {
+    if (!state.canEdit) return
+    commit('UPDATE_TRIP_INFO', payload)
+    await dispatch('saveTrip')
+    dispatch('ensureTranslations')
+  },
+
+  async removeTrip ({ state, commit }, id) {
+    if (!state.canEdit || !this.$tripDb) return
+    await this.$tripDb.remove(id)
+    commit('REMOVE_TRIP', id)
+  },
+
+  // 수정 페이지 저장: 같은 날이면 고치고, 다른 날을 고르면 그날로 옮김
+  async saveScheduleAt ({ state, commit, dispatch }, { fromDay, index, toDay, schedule }) {
+    if (!state.canEdit) return
+    const { jaName, ...rest } = schedule
+    if (jaName && rest.address) commit('MERGE_TR', { [rest.address.trim()]: jaName })
+    if (fromDay === toDay) commit('UPDATE_SCHEDULE', { day: fromDay, index, schedule: rest })
+    else commit('MOVE_SCHEDULE', { fromDay, index, toDay, schedule: rest })
+    await dispatch('saveTrip')
+    dispatch('ensureTranslations')
+  },
+
+  async saveTrip ({ commit, state }) {
+    if (!this.$tripDb || !state.canEdit || !state.tripId) return
+    commit('SET_SYNC', 'saving')
+    try {
+      await this.$tripDb.save(state.tripId, state.trip)
       commit('SET_SYNC', 'saved')
     } catch (e) {
       console.error('[firestore] 저장 실패', e)
@@ -265,7 +367,7 @@ export const actions = {
   // 아직 번역 안 된 글자만 모아서 일본어로 번역하고 저장 (편집자만 → 남이 한도를 쓰지 않음)
   async ensureTranslations ({ state, commit, dispatch }) {
     const apiKey = this.$config.googleMapsKey
-    if (!apiKey || !state.canEdit || state.translateBlocked || translating) return
+    if (!apiKey || !state.canEdit || !state.tripId || state.translateBlocked || translating) return
     translating = true
     try {
       const texts = collectTexts(state.trip)
@@ -339,7 +441,8 @@ export const actions = {
     // 편집자(두 분)만 계산 → 결과가 저장되어 다른 사람은 저장된 값만 봄. 남이 한도를 쓰지 않게 함
     if (!state.canEdit) return
 
-    const legs = buildLegs(target.schedules, target.region)
+    // 도보로 가는 구간만 계산 (지하철·버스·택시는 거리로 대략 추정, API 안 씀)
+    const legs = buildLegs(target.schedules, target.region).filter(isWalkLeg)
     const keep = []
     legs.forEach((leg) => {
       MODES.forEach(m => keep.push(routeKey(m.value, leg.from, leg.to, target.region)))

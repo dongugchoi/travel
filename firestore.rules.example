@@ -2,7 +2,7 @@ rules_version = '2';
 
 // 여행 일정 규칙
 // - 읽기·쓰기: 아래 목록의 구글 계정으로 로그인한 사람만 (이메일 인증된 계정)
-// - trips/japan-2026 문서 하나만 사용, 삭제는 막음
+// - trips/{여행 id} 문서 하나 = 여행 하나 (여러 여행). 편집자만 만들기·고치기·삭제
 // 사람을 추가하려면 editors() 목록에 이메일을 넣고 Firebase 콘솔에 다시 게시하세요.
 // ※ 공개용 예시입니다. firestore.rules 로 복사해서 실제 이메일을 넣고 Firebase 콘솔에 게시하세요.
 service cloud.firestore {
@@ -24,15 +24,15 @@ service cloud.firestore {
     }
 
     match /trips/{tripId} {
-      allow read: if tripId == 'japan-2026' && isEditor();
+      allow read: if isEditor();
 
-      allow create, update: if tripId == 'japan-2026'
-        && isEditor()
+      allow create, update: if isEditor()
+        && tripId.size() <= 40
         && request.resource.data.keys().hasOnly(['title', 'destination', 'startDate', 'endDate', 'days', 'tr'])
         && request.resource.data.days is list
         && request.resource.data.days.size() <= 31;
 
-      allow delete: if false;
+      allow delete: if isEditor();
     }
   }
 }

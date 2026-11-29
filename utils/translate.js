@@ -18,6 +18,8 @@ export function collectTexts (trip) {
       add(s.address)
       add(s.memo)
       ;(s.comments || []).forEach(c => add(c && c.text))
+      // 이동 방법의 노선 이름 (예: 공항철도, 파라타항공)
+      add(s.move && s.move.line)
     })
   })
   return [...set].filter(Boolean)

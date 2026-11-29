@@ -1,10 +1,11 @@
 // 브라우저에서만 실행되는 Firebase 초기화 (Firestore + 구글 로그인)
 // .env 에 FIREBASE_* 값이 없으면 Firestore 없이 data/trip.js 기본 일정만 보여줍니다.
 import { initializeApp } from 'firebase/app'
-import { getFirestore, doc, getDoc, setDoc } from 'firebase/firestore'
+import { getFirestore, doc, getDoc, setDoc, deleteDoc, collection, getDocs } from 'firebase/firestore'
 import { getAuth, GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged } from 'firebase/auth'
 import { memberName } from '~/utils/members'
 
+// 예전부터 쓰던 첫 여행 (도쿄). 여행 목록을 못 읽을 때(규칙이 아직 한 여행만 허용) 이것만 불러옴
 export const TRIP_DOC_ID = 'japan-2026'
 
 export default ({ $config, store }, inject) => {
@@ -24,16 +25,27 @@ export default ({ $config, store }, inject) => {
   })
   const db = getFirestore(app)
   const auth = getAuth(app)
-  const tripRef = doc(db, 'trips', TRIP_DOC_ID)
+  const tripRef = id => doc(db, 'trips', id)
 
+  // 여행 여러 개: trips/{여행 id} 문서 하나 = 여행 하나
   inject('tripDb', {
-    async load () {
-      const snap = await getDoc(tripRef)
-      return snap.exists() ? snap.data() : null
+    // 모든 여행 [{ id, data }]. 규칙이 아직 목록 읽기를 막으면 예전 도쿄 여행 하나만
+    async loadAll () {
+      try {
+        const snap = await getDocs(collection(db, 'trips'))
+        return snap.docs.map(d => ({ id: d.id, data: d.data() }))
+      } catch (e) {
+        if (e.code !== 'permission-denied') throw e
+        const one = await getDoc(tripRef(TRIP_DOC_ID))
+        return one.exists() ? [{ id: TRIP_DOC_ID, data: one.data() }] : []
+      }
     },
-    async save (trip) {
+    async save (id, trip) {
       // Vue 반응형 객체를 순수 객체로 바꿔서 저장
-      await setDoc(tripRef, JSON.parse(JSON.stringify(trip)))
+      await setDoc(tripRef(id), JSON.parse(JSON.stringify(trip)))
+    },
+    async remove (id) {
+      await deleteDoc(tripRef(id))
     }
   })
 
@@ -79,7 +91,7 @@ export default ({ $config, store }, inject) => {
     }
     if (!loaded) {
       loaded = true
-      store.dispatch('loadTrip')
+      store.dispatch('loadTrips')
     } else {
       store.dispatch('ensureTranslations')
     }

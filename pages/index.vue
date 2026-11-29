@@ -1,146 +1,151 @@
 <template>
-  <section>
-    <div class="summary-row rise">
-      <div class="headline">
-        <!-- 여행 제목: 붓글씨 -->
-        <!-- "여행" 없이 도시 이름만 (destination: "도쿄 · 요코하마") -->
-        <h1 v-if="headTitle" class="brush-title">{{ $tx(headTitle) }}</h1>
-      </div>
-      <button v-if="canEdit" type="button" class="btn btn-glass btn-sm add-day" @click="addDay">{{ $t('+ 날짜 추가') }}</button>
-    </div>
+  <section class="trips">
+    <ul v-if="sorted.length" class="trip-list">
+      <li v-for="(t, i) in sorted" :key="t.id" class="rise" :style="{ '--i': i }">
+        <NuxtLink :to="`/trips/${t.id}`" class="trip-card" :class="{ past: t.past }">
+          <div class="trip-text">
+            <h2 class="trip-name">{{ $tx(t.data.title || t.data.destination) || $t('이름 없는 여행') }}</h2>
+            <p class="trip-date">
+              {{ t.data.startDate | dotDate }} – {{ t.data.endDate | dotDate }}
+              ({{ $t('{n}일', { n: t.data.days.length }) }})
+            </p>
+          </div>
+          <span class="dday">{{ t.label }}</span>
+        </NuxtLink>
+      </li>
+    </ul>
+    <p v-else class="empty rise">{{ $t('오른쪽 위 + 새 여행으로 첫 여행을 만들어 보세요.') }}</p>
 
-    <div v-if="days.length" class="day-list">
-      <DayCard
-        v-for="(day, i) in days"
-        :key="day.day"
-        class="rise"
-        :style="{ '--i': staggered ? i + 1 : 0 }"
-        :day="day"
-        :removable="canEdit"
-        @remove="pendingDay = day.day"
-      />
-    </div>
-    <!-- 날짜가 하나도 없을 때: 화면 가운데 안내 -->
-    <p v-else class="empty rise">{{ $t('일정을 추가해주세요.') }}</p>
-
-    <ConfirmDialog
-      :open="pendingDay !== null"
-      :title="removeTitle"
-      :message="removeMessage"
-      :confirm-label="$t('날짜 삭제')"
-      @cancel="pendingDay = null"
-      @confirm="removeDay"
+    <!-- 헤더의 "+ 새 여행" → ?dialog=trip -->
+    <TripDialog
+      :open="routeDialog === 'trip'"
+      :busy="creating"
+      :error="createError"
+      @close="closeRouteDialog"
+      @save="create"
     />
   </section>
 </template>
 
 <script>
-import { mapState, mapGetters } from 'vuex'
-import { koDateLong } from '~/plugins/filters'
-import { t } from '~/plugins/i18n'
+import { mapState } from 'vuex'
+import routeDialog from '~/mixins/routeDialog'
+
+const today = () => {
+  const d = new Date()
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+const daysBetween = (a, b) => Math.round((new Date(b) - new Date(a)) / 86400000)
 
 export default {
-  name: 'IndexPage',
-  data () {
-    // staggered: 처음 열 때만 카드가 하나씩 차례로 (나중에 추가한 건 바로 나타남)
-    return { pendingDay: null, staggered: true }
-  },
-  mounted () {
-    setTimeout(() => { this.staggered = false }, 1200)
-  },
-  computed: {
-    ...mapState(['trip', 'canEdit']),
-    ...mapGetters(['days']),
-    // 맨 위 붓글씨 제목: 목적지(도시 이름)만. 없으면 여행 제목에서 '여행'을 뺀 것
-    headTitle () {
-      const t = this.trip.destination || (this.trip.title || '').replace(/\s*여행\s*$/, '')
-      return (t || '').trim()
-    },
-    target () {
-      return this.pendingDay !== null ? this.days.find(d => d.day === this.pendingDay) : null
-    },
-    removeTitle () {
-      return this.target ? t('{date}({day}일차)을 삭제할까요?', { date: koDateLong(this.target.date), day: this.target.day }) : ''
-    },
-    // 지웠을 때 날짜가 어떻게 바뀌는지 미리 알려줌
-    removeMessage () {
-      const day = this.target
-      if (!day) return ''
-      const parts = []
-      const n = day.schedules.length
-      if (n) parts.push(t('이 날의 일정 {n}개도 같이 지워져요.', { n }))
-
-      const index = this.days.indexOf(day)
-      const last = this.days.length - 1
-      if (last === 0) {
-        // 마지막 남은 날짜
-        parts.push(t('남은 날짜가 없어져요.'))
-      } else if (index === 0) {
-        parts.push(t('여행 시작일이 {date}로 바뀌어요.', { date: koDateLong(this.days[1].date) }))
-      } else if (index === last) {
-        parts.push(t('여행 마지막 날이 {date}로 바뀌어요.', { date: koDateLong(this.days[last - 1].date) }))
-      } else {
-        // 중간 날짜: 그 날만 지워지고 다른 날짜는 그대로
-        parts.push(t('다른 날짜는 그대로예요.'))
-      }
-      return parts.join(' ')
+  name: 'TripListPage',
+  filters: {
+    // 2026-12-09 → 2026.12.9
+    dotDate (v) {
+      if (!v) return ''
+      const [y, m, d] = v.split('-')
+      return `${y}.${Number(m)}.${Number(d)}`
     }
   },
-  methods: {
-    async addDay () {
-      await this.$store.dispatch('addDay')
-      // 새로 생긴 날짜 카드가 보이게 아래로
-      this.$nextTick(() => {
-        const cards = this.$el.querySelectorAll('.mag-wrap')
-        const last = cards[cards.length - 1]
-        if (last) last.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  mixins: [routeDialog],
+  data () {
+    // count: D-day 숫자가 0 에서 올라가는 정도 (0 → 1)
+    return { creating: false, createError: '', count: 0 }
+  },
+  computed: {
+    ...mapState(['trips']),
+    // 다가오는 여행 먼저(가까운 순), 다녀온 여행은 아래(최근 순)
+    sorted () {
+      const now = today()
+      const list = this.trips.map((t) => {
+        const past = t.data.endDate && t.data.endDate < now
+        const ongoing = !past && t.data.startDate <= now
+        const left = daysBetween(now, t.data.startDate)
+        const shown = Math.round(left * this.count)
+        const label = past ? this.$t('다녀옴') : ongoing ? this.$t('여행 중') : left === 0 ? 'D-DAY' : `D-${shown}`
+        return { ...t, past, label }
       })
-    },
-    async removeDay () {
-      const day = this.pendingDay
-      this.pendingDay = null
-      if (day !== null) await this.$store.dispatch('removeDay', day)
+      const up = list.filter(t => !t.past).sort((a, b) => a.data.startDate.localeCompare(b.data.startDate))
+      const done = list.filter(t => t.past).sort((a, b) => b.data.startDate.localeCompare(a.data.startDate))
+      return [...up, ...done]
+    }
+  },
+  mounted () {
+    // D-day 숫자를 0.8초 동안 빠르게 세어 올림
+    const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    if (reduce) { this.count = 1; return }
+    const start = performance.now()
+    const step = (t) => {
+      const p = Math.min(1, (t - start) / 800)
+      this.count = 1 - Math.pow(1 - p, 3)
+      if (p < 1) this.raf = requestAnimationFrame(step)
+    }
+    this.raf = requestAnimationFrame(step)
+  },
+  beforeDestroy () {
+    cancelAnimationFrame(this.raf)
+  },
+  methods: {
+    async create (form) {
+      this.creating = true
+      this.createError = ''
+      try {
+        const id = await this.$store.dispatch('createTrip', form)
+        if (id) {
+          this.$store.dispatch('notify', '새 여행을 만들었어요')
+          this.$router.replace(`/trips/${id}`)
+        }
+      } catch (e) {
+        this.createError = e && e.code === 'permission-denied'
+          ? this.$t('아직 새 여행을 저장할 권한이 없어요. 보안 규칙을 바꾼 뒤에 만들 수 있어요.')
+          : this.$t('저장하지 못했어요. 다시 시도해 주세요.')
+      } finally {
+        this.creating = false
+      }
     }
   }
 }
 </script>
 
 <style scoped>
-/* 여행 제목은 빼고 날짜를 맨 위에 */
-.summary-row {
+.trip-list { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
+.trip-card {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: 12px;
-  margin: -8px 0 16px;
+  padding: 18px 18px;
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.82);
+  box-shadow: 0 4px 18px rgba(150, 90, 80, 0.08);
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+  transition: transform 0.15s, box-shadow 0.2s;
 }
-.headline { min-width: 0; }
-/* 붓으로 쓴 듯한 제목, 타워 불빛처럼 은은한 주황 번짐 */
-.brush-title {
-  margin: 0 0 2px;
-  font-family: 'Nanum Brush Script', var(--font);
-  font-weight: 400;
-  font-size: 46px;
-  line-height: 1.05;
-  letter-spacing: 1px;
-  color: var(--ink);
-  text-shadow: 0 0 18px rgba(240, 138, 84, 0.45), 0 2px 4px rgba(0, 0, 0, 0.5);
-  transform: rotate(-2deg);
-  transform-origin: left center;
-  word-break: keep-all;
+.trip-card:hover { box-shadow: 0 6px 22px rgba(150, 90, 80, 0.14); }
+.trip-card:active { transform: scale(0.985); }
+.trip-text { flex: 1; min-width: 0; }
+.trip-name { margin: 0; font-size: 20px; font-weight: 700; color: var(--ink); }
+.trip-date { margin: 4px 0 0; font-size: 13px; color: var(--muted); }
+.dday {
+  flex-shrink: 0;
+  padding: 4px 11px;
+  border-radius: 999px;
+  background: var(--fill);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
 }
-.add-day { flex-shrink: 0; }
-.day-list { border-bottom: 1px solid var(--line); }
-/* 날짜가 없을 때 안내: 남은 화면 높이의 가운데 */
+.trip-card.past { background: rgba(255, 255, 255, 0.55); }
+.trip-card.past .trip-name { color: var(--muted); }
+.trip-card.past .dday { background: rgba(150, 90, 80, 0.12); color: var(--muted); }
 .empty {
-  min-height: calc(100dvh - 240px);
+  min-height: calc(100dvh - 200px);
   margin: 0;
   display: flex;
   align-items: center;
   justify-content: center;
   text-align: center;
-  font-size: 17px;
   color: var(--muted);
-  letter-spacing: 0.5px;
+  font-size: 15px;
 }
 </style>

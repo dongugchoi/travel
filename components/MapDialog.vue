@@ -25,7 +25,7 @@
             :class="{ active: i === legIdx }"
             @click="setLeg(i)"
           >
-            {{ i + 1 }}. {{ $tx(leg.to.place) }}
+            {{ i + 1 }}. {{ $tx(leg.to.place || leg.to.address) }}
           </button>
         </div>
 
@@ -81,7 +81,7 @@
                 <span class="off">{{ $t('경로에서 벗어났어요') }}</span>
                 <button v-if="!allDay" type="button" class="link reroute" @click="reroute">{{ $t('여기서 다시 찾기') }}</button>
               </template>
-              <template v-else-if="remain">{{ $t('남은 거리 {dist} · 약 {time}', remainText) }}</template>
+              <template v-else-if="remain">{{ $t('남은 거리 {dist}, 약 {time}', remainText) }}</template>
               <template v-else>{{ $t('위치 확인 중…') }}</template>
             </template>
             <template v-else-if="infoText">{{ infoText }}</template>
@@ -169,7 +169,7 @@ export default {
     infoText () {
       if (this.allDay) {
         if (!this.allInfo) return ''
-        return this.$t('도보 합계 {time} · {dist}', {
+        return this.$t('도보 합계 {time} ({dist})', {
           time: formatDuration(this.allInfo.duration),
           dist: formatDistance(this.allInfo.distance)
         })

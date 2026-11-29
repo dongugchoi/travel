@@ -1,16 +1,20 @@
 * { box-sizing: border-box; }
 
-/* 여행 매거진 테마 — 야간판 (도쿄타워 야경 배경에 맞춘 남색 + 타워 주황) */
+/* 여행 노트 테마 — 로즈골드판 (블러시 크림 바탕 + 부드러운 로즈 브라운 글씨 + 로즈골드 강조) */
 :root {
-  color-scheme: dark; /* 날짜 선택 등 기본 입력창도 어두운 색으로 */
-  --bg: #111a26;
-  --surface: #182333;
-  --ink: #f1ebe0;
-  --muted: #bcc6d2;
-  --line: rgba(241, 235, 224, 0.28);
-  --accent: #f08a54;
-  --sage: #a7c08f;   /* 도시 태그, 저장됨 표시 */
-  --font: 'Noto Serif KR', Georgia, serif;
+  color-scheme: light;
+  --bg: #fff6f2;
+  --surface: #fffcfa;
+  --ink: #57423e;      /* 글씨: 진한 갈색 대신 부드러운 로즈 브라운 */
+  --muted: #a08a85;
+  --line: rgba(150, 100, 90, 0.16);
+  --accent: #b86e5b;   /* 로즈골드 진한 쪽: 시간, 점 */
+  --sage: #7b8f5a;     /* 도시 태그, 메모 개수 */
+  /* 채운 버튼·고른 날짜·+ 버튼: 로즈골드 그라데이션 + 흰 글씨 */
+  --fill: linear-gradient(135deg, #ecbcab 0%, #d9978a 55%, #c98374 100%);
+  --fill-flat: #d9978a;
+  --on-fill: #fff;
+  --font: 'Noto Sans KR', -apple-system, 'Apple SD Gothic Neo', sans-serif;
 }
 
 body {
@@ -18,6 +22,7 @@ body {
   background: var(--bg);
   color: var(--ink);
   font-family: var(--font);
+  -webkit-font-smoothing: antialiased;
 }
 
 a { color: inherit; text-decoration: none; }
@@ -27,13 +32,13 @@ button, input, select { font: inherit; color: inherit; }
 .container {
   max-width: 760px;
   margin: 0 auto;
-  padding: 32px 16px 64px;
+  padding: 24px 16px 64px;
 }
 
 .eyebrow {
   margin: 0;
   font-size: 12px;
-  letter-spacing: 3px;
+  letter-spacing: 2px;
   color: var(--muted);
 }
 
@@ -44,36 +49,25 @@ button, input, select { font: inherit; color: inherit; }
   flex-wrap: wrap;
   gap: 8px;
 }
-.date-text {
-  font-style: italic;
-  color: var(--muted);
-}
+.date-text { color: var(--muted); }
 .city-tag {
   display: inline-block;
   padding: 1px 9px;
-  border: 1px solid var(--sage);
   border-radius: 999px;
   color: var(--sage);
   font-size: 11px;
-  font-style: normal;
-  letter-spacing: 1.5px;
-  line-height: 1.6;
-  background: rgba(167, 192, 143, 0.1);
+  letter-spacing: 1px;
+  line-height: 1.7;
+  background: rgba(123, 143, 90, 0.13);
 }
-
-/* 야경 사진 위 글씨가 묻히지 않게 살짝 그림자 */
-main.container { text-shadow: 0 1px 3px rgba(0, 0, 0, 0.55); }
-main.container button,
-main.container input,
-main.container textarea { text-shadow: none; }
 
 /* ───────── 애니메이션 ───────── */
 
 /* 등장: 아래에서 살짝 올라오며 나타남. --i 순서대로 조금씩 늦게 (하나씩 스르륵) */
 .rise {
   /* backwards: 끝난 뒤엔 효과를 남기지 않음 → 안에 있는 창(position: fixed)이 화면 기준으로 제대로 뜸 */
-  animation: rise 0.6s cubic-bezier(0.2, 0.7, 0.2, 1) backwards;
-  animation-delay: calc(var(--i, 0) * 80ms);
+  animation: rise 0.55s cubic-bezier(0.2, 0.7, 0.2, 1) backwards;
+  animation-delay: calc(var(--i, 0) * 70ms);
 }
 @keyframes rise {
   from { opacity: 0; transform: translateY(14px); }
@@ -86,8 +80,6 @@ button, a {
   -webkit-tap-highlight-color: transparent;
 }
 button:active:not(:disabled), a:active { transform: scale(0.96); }
-/* 날짜 카드는 누르면 전체가 살짝 */
-.mag:active { transform: scale(0.985); }
 
 /* 창(다이얼로그)이 열릴 때 아래에서 부드럽게 올라오고, 닫힐 때 살짝 내려감 */
 .fade-enter-active .dialog,
@@ -102,73 +94,59 @@ button:active:not(:disabled), a:active { transform: scale(0.96); }
 /* "동작 줄이기"를 켠 기기에서는 움직임 없이 */
 @media (prefers-reduced-motion: reduce) {
   .rise { animation: none; }
-  button:active, a:active, .mag:active { transform: none; }
+  button:active, a:active { transform: none; }
   .fade-enter .dialog, .fade-enter .sheet, .fade-leave-to .dialog, .fade-leave-to .sheet { transform: none; }
 }
 
 /* ───────── 버튼 ─────────
-   btn-primary : 달빛 같은 아이보리 알약 버튼 (주요 동작, 붉은색 안 씀)
-   btn-glass   : 밤하늘 위 유리 같은 반투명 알약 (보조 동작)
-   btn-chip    : 작은 유리 알약 (언어·로그아웃·대중교통/도보 등)
+   btn-primary : 짙은 남색 알약 (주요 동작)
+   btn-glass   : 흰 반투명 알약 (보조 동작)
+   btn-chip    : 작은 흰 알약 (언어·로그아웃 등)
    btn-danger  : 삭제 확인
-   text-btn    : 테두리 없는 작은 글자 버튼 (수정·삭제)                 */
+   text-btn    : 테두리 없는 작은 글자 버튼                              */
 .btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 6px;
-  padding: 8px 18px;
+  padding: 9px 18px;
   border-radius: 999px;
   border: 1px solid transparent;
   font: inherit;
   font-size: 14px;
   line-height: 1.2;
-  letter-spacing: 0.3px;
   white-space: nowrap;
   cursor: pointer;
-  text-shadow: none;
-  transition: transform 0.15s ease, box-shadow 0.25s ease, background 0.25s ease, border-color 0.25s ease, color 0.25s ease, filter 0.25s ease;
+  transition: transform 0.15s ease, box-shadow 0.25s ease, background 0.25s ease, border-color 0.25s ease, color 0.25s ease;
 }
-.btn-sm { padding: 5px 13px; font-size: 13px; }
+.btn-sm { padding: 6px 13px; font-size: 13px; }
 .btn:disabled { opacity: 0.4; cursor: default; box-shadow: none; }
 
 .btn-primary {
-  background: linear-gradient(180deg, #fdfaf3 0%, #ece4d4 100%);
-  color: #152030;
+  background: var(--fill);
+  color: var(--on-fill);
   font-weight: 600;
-  box-shadow: 0 4px 16px rgba(241, 235, 224, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  box-shadow: 0 4px 14px rgba(150, 90, 80, 0.22);
 }
-.btn-primary:hover:not(:disabled) {
-  transform: translateY(-1px);
-  box-shadow: 0 6px 22px rgba(241, 235, 224, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.9);
-}
+.btn-primary:hover:not(:disabled) { transform: translateY(-1px); box-shadow: 0 6px 18px rgba(150, 90, 80, 0.3); }
 
 .btn-glass,
 .btn-chip {
-  background: rgba(255, 255, 255, 0.06);
-  border-color: rgba(241, 235, 224, 0.24);
+  background: rgba(255, 255, 255, 0.75);
+  border-color: var(--line);
   color: var(--ink);
-  -webkit-backdrop-filter: blur(8px);
-  backdrop-filter: blur(8px);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
 }
 .btn-glass:hover:not(:disabled),
-.btn-chip:hover:not(:disabled) {
-  border-color: rgba(241, 235, 224, 0.6);
-  color: #fff;
-  background: rgba(255, 255, 255, 0.12);
-  box-shadow: 0 0 14px rgba(241, 235, 224, 0.2);
-}
-.btn-chip { padding: 4px 12px; font-size: 12.5px; }
-.btn-chip.active { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+.btn-chip:hover:not(:disabled) { background: #fff; border-color: rgba(150, 90, 80, 0.3); }
+.btn-chip { padding: 5px 12px; font-size: 12.5px; }
+.btn-chip.active { background: var(--fill); color: var(--on-fill); border-color: transparent; }
 
 .btn-danger {
-  background: linear-gradient(135deg, #f2805f, #d9533a);
+  background: #c0583a;
   color: #fff;
   font-weight: 600;
-  box-shadow: 0 4px 14px rgba(217, 83, 58, 0.4);
 }
-.btn-danger:hover { transform: translateY(-1px); filter: brightness(1.06); }
+.btn-danger:hover { transform: translateY(-1px); }
 
 .text-btn {
   border: none;
@@ -178,22 +156,10 @@ button:active:not(:disabled), a:active { transform: scale(0.96); }
   font-size: 13px;
   color: var(--muted);
   cursor: pointer;
-  text-shadow: none;
-  transition: color 0.2s;
 }
-.text-btn:hover { color: #fff; }
-.text-btn.danger:hover { color: #ff9a7a; }
+.text-btn:hover { color: var(--ink); }
+.text-btn.danger:hover { color: #c0583a; }
 
-/* 창(다이얼로그)은 모서리를 둥글게 — 알약 버튼과 어울리게 */
-.dialog, .sheet {
-  border-radius: 18px;
-  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(241, 235, 224, 0.06);
-}
-@media (max-width: 600px) {
-  .sheet { border-radius: 18px 18px 0 0; }
-}
-
-/* 테두리·배경 없는 이동 버튼 (← 전체 일정, 1일차 ↔ 2일차) */
 .btn-plain {
   background: none;
   border-color: transparent;
@@ -201,4 +167,40 @@ button:active:not(:disabled), a:active { transform: scale(0.96); }
   padding-left: 0;
   padding-right: 0;
 }
-.btn-plain:hover { color: #fff; }
+.btn-plain:hover { color: var(--ink); }
+
+/* 창(다이얼로그)은 모서리를 둥글게 */
+.dialog, .sheet {
+  border-radius: 20px;
+  box-shadow: 0 18px 50px rgba(150, 90, 80, 0.22);
+}
+@media (max-width: 600px) {
+  .sheet { border-radius: 20px 20px 0 0; }
+}
+
+/* 페이지 전환: 살짝 흐려졌다 나타남 (transform 은 안 씀 → + 버튼 같은 고정 요소가 흔들리지 않게) */
+.fadepage-enter-active { transition: opacity 0.22s ease; }
+.fadepage-leave-active { transition: opacity 0.16s ease; }
+.fadepage-enter, .fadepage-leave-to { opacity: 0; }
+
+/* ───────── 일정 수정 페이지 카드 ───────── */
+.edit-body { display: flex; flex-direction: column; gap: 14px; }
+.edit-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 18px 16px 16px;
+  border-radius: 24px;
+  background: rgba(255, 255, 255, 0.93);
+  box-shadow: 0 10px 30px rgba(150, 90, 80, 0.1), inset 0 0 0 1px rgba(255, 255, 255, 0.9);
+}
+.edit-card-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 2px;
+  font-size: 16px;
+  font-weight: 800;
+  color: var(--ink);
+}
